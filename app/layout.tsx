@@ -7,6 +7,7 @@ import "./encounters.css";
 import "./conditions.css";
 import "./inventory.css";
 import "./inventory-counters.css";
+import "./techniques.css";
 import "./modal-layout.css";
 
 export const metadata: Metadata = {
