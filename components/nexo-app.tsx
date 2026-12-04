@@ -1222,7 +1222,7 @@ export default function NexoApp({
                 ))}
               {route.page === "tabletop" && (currentCampaign ? (
                 <Suspense fallback={<p role="status">Preparando sua mesa virtual…</p>}>
-                  <Tabletop campaign={currentCampaign} sheets={sheets.filter(s => s.campaignId === currentCampaign.id)} user={user} demo={demo} sheetBusy={busy} onResource={async (sheetId, key, delta) => !!(await mutation({ action: "resource", sheetId, key, delta }))} onBack={() => navigate("campaign", currentCampaign.id)} onSheet={id => navigate("sheet", id)} />
+                  <Tabletop onAdvanceTurn={async (encounterId, version) => Boolean(await mutation({ action: "advance_turn", campaignId: currentCampaign.id, encounterId, version }))} campaign={currentCampaign} encounters={raw.encounters} records={raw.records} sheets={sheets.filter(s => s.campaignId === currentCampaign.id)} user={user} demo={demo} sheetBusy={busy} onResource={async (sheetId, key, delta) => !!(await mutation({ action: "resource", sheetId, key, delta }))} onBack={() => navigate("campaign", currentCampaign.id)} onSheet={id => navigate("sheet", id)} />
                 </Suspense>
               ) : <Empty title="Campanha não encontrada" description="Abra a mesa virtual a partir de uma campanha disponível."><Button onClick={() => navigate("campaigns")}>Ver campanhas</Button></Empty>)}
               {route.page === "master-panel" &&
