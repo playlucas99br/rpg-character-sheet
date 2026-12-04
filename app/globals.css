@@ -6253,3 +6253,8 @@ body { overflow-x: hidden; }
 .session-journal article { border-top: 1px solid currentColor; margin-top: 1rem; padding-top: 1rem; }
 .session-journal article p { white-space: pre-wrap; }
 .journal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+
+.campaign-revelations { margin-block: 1rem; padding: 1.25rem; overflow-wrap: anywhere; }
+.campaign-revelations article { border-top: 1px solid currentColor; margin-top: 1rem; padding-top: 1rem; }
+.campaign-revelations p, .revelation-preview p { white-space: pre-wrap; }
+.revelation-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
