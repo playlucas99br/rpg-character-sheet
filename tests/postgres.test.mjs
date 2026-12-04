@@ -262,3 +262,20 @@ test("D1 imports preserve optional encounter state and remain compatible with ol
     } finally { await db.exec("rollback"); }
   }
 });
+
+test("campaign record registry protects direct access, selects member roles and compares versions", async () => {
+  await db.exec("insert into nexo.campaigns(id,name,description,system,banner,status,invite_code) values('record-campaign','Records','','ordem','shrine','active','RECORD-TEST')");
+  await db.query("insert into nexo.memberships(campaign_id,user_id,role) values('record-campaign',$1,'gm'),('record-campaign',$2,'player')", [gm, player]);
+  const call = async (sql, params) => asRole("service_role", () => scalar("select public.nexo_query($1::jsonb) as value", [JSON.stringify([{ sql, params }])]));
+  const read = "SELECT r.*,m.role AS member_role FROM campaign_records r JOIN memberships m ON m.campaign_id=r.campaign_id WHERE m.user_id=? AND (m.role='gm' OR r.visibility='table')";
+  const update = "UPDATE campaign_records SET visibility=?,version=version+1 WHERE id=? AND campaign_id=? AND version=?";
+  await call("INSERT INTO campaign_records (id,campaign_id,data,visibility,version) VALUES (?,?,?,'gm',1)",
+    ["npc-pg", "record-campaign", JSON.stringify({ kind: "npc", title: "Alias", body: "Public", gmNotes: "Secret" })]);
+  assert.equal((await call(read, [player]))[0].results.length, 0);
+  assert.equal((await call(read, [gm]))[0].results[0].member_role, "gm");
+  assert.equal((await call(update, ["table", "npc-pg", "record-campaign", 1]))[0].meta.changes, 1);
+  assert.equal((await call(read, [player]))[0].results[0].member_role, "player");
+  assert.equal((await call(read, [other]))[0].results.length, 0);
+  assert.equal((await call(update, ["gm", "npc-pg", "record-campaign", 1]))[0].meta.changes, 0);
+  for (const role of ["anon", "authenticated"]) await asRole(role, () => denied(() => db.query("select * from nexo.campaign_records")));
+});

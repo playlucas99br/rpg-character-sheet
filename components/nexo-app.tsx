@@ -82,6 +82,7 @@ import SignIn from "./sign-in";
 import SyncIndicator, { SyncNotice } from "./sync-status";
 import CampaignAssets from "./campaign-assets";
 import CampaignMasterPanel from "./campaign-master-panel";
+import CampaignRevelations from "./campaign-revelations";
 import SessionJournal from "./session-journal";
 import { isRecordAction, mutateDemoRecord } from "../lib/game/session-journal";
 import CampaignEncounters from "./campaign-encounters";
@@ -1205,6 +1206,7 @@ export default function NexoApp({
                     }
                     onTabletop={() => navigate("tabletop", currentCampaign.id)}
                   />
+                  <CampaignRevelations key={currentCampaign.id} campaign={currentCampaign} sheets={sheets} records={raw.records ?? []} busy={busy} onAction={mutation} onSheet={id => navigate("sheet", id)} />
                   <SessionJournal key={currentCampaign.id} campaign={currentCampaign} records={raw.records ?? []} busy={busy} onAction={mutation} />
                   {!demo && authProvider === "supabase" && <CampaignAssets key={currentCampaign.id} campaign={currentCampaign} sheets={sheets.filter((s) => s.campaignId === currentCampaign.id)} user={user} onRefresh={refresh} />}
                   </>

@@ -246,3 +246,49 @@ test("session journal saves privately, reveals only to members and rejects stale
     assert.deepEqual((await request("player")).data.records, []);
   } finally { sqlite.close(); delete env.DB; }
 });
+
+test("NPCs and clues isolate private notes and linked sheets across campaign roles and versions", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  env.DB = new LocalD1(sqlite);
+  try {
+    for (const file of readdirSync(new URL("../drizzle/", import.meta.url)).filter(name => name.endsWith(".sql")).sort()) {
+      sqlite.exec(readFileSync(new URL("../drizzle/" + file, import.meta.url), "utf8"));
+    }
+    const created = await request("gm", { action: "create_campaign", campaign: { name: "Revelações", description: "", system: "ordem", banner: "shrine" } });
+    const { id: campaignId, inviteCode } = created.data.campaigns[0];
+    await request("player", { action: "join", code: inviteCode });
+    const creature = await request("gm", { action: "create_sheet", campaignId, type: "monster", name: "Identidade secreta" });
+    const sheetId = creature.data.result.id;
+    const other = await request("other-gm", { action: "create_campaign", campaign: { name: "Mesa B", description: "", system: "ordem", banner: "shrine" } });
+    const foreignCampaign = other.data.result.id;
+    const foreign = await request("other-gm", { action: "create_sheet", campaignId: foreignCampaign, type: "monster", name: "Estrangeiro" });
+    const npc = { kind: "npc", title: "Informante", body: "Vende mapas.", gmNotes: "TRAIÇÃO PRIVADA", sheetId };
+    const create = { action: "create_campaign_record", campaignId, content: npc };
+    assert.equal((await request("player", create)).status, 403);
+    assert.equal((await request("gm", { ...create, content: { ...npc, sheetId: foreign.data.result.id } })).status, 403);
+    const saved = await request("gm", create);
+    assert.equal(saved.status, 200);
+    const recordId = saved.data.result.id;
+    const visibility = { action: "set_record_visibility", campaignId, recordId, version: 1, visibility: "table" };
+    assert.deepEqual((await request("player")).data.records, []);
+    assert.equal((await request("gm", visibility)).status, 200);
+    const player = await request("player");
+    assert.deepEqual(player.data.records[0].content, { kind: "npc", title: npc.title, body: npc.body });
+    assert.ok(!JSON.stringify(player.data).includes(npc.gmNotes));
+    assert.ok(!JSON.stringify(player.data).includes(sheetId));
+    assert.equal((await request("gm")).data.records[0].content.gmNotes, npc.gmNotes);
+    assert.deepEqual((await request("other-gm")).data.records, []);
+    const edit = { ...create, action: "update_campaign_record", recordId, version: 2 };
+    assert.equal((await request("player", edit)).status, 403);
+    assert.equal((await request("other-gm", { ...edit, campaignId: foreignCampaign })).status, 404);
+    assert.equal((await request("gm", { ...edit, content: { kind: "session", title: "Forjada", date: "2026-12-04", summary: "", events: "", objectives: "" } })).status, 400);
+    assert.equal((await request("gm", { ...edit, content: { ...npc, title: "Informante editada" } })).status, 200);
+    assert.equal((await request("gm", edit)).status, 409);
+    assert.equal((await request("gm", { ...visibility, version: 3, visibility: "gm" })).status, 200);
+    assert.deepEqual((await request("player")).data.records, []);
+    const clue = await request("gm", { ...create, content: { kind: "clue", title: "Carta", body: "Um selo", gmNotes: "Segredo da carta" } });
+    assert.equal(clue.status, 200);
+    await request("gm", { ...visibility, recordId: clue.data.result.id });
+    assert.deepEqual((await request("player")).data.records[0].content, { kind: "clue", title: "Carta", body: "Um selo" });
+  } finally { sqlite.close(); delete env.DB; }
+});
