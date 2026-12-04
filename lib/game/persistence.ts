@@ -46,6 +46,8 @@ export async function preparePersistence() {
         snapshot.encounters = hasEncounters
           ? (await env.DB.prepare("SELECT * FROM encounters").all()).results
           : [];
+        const hasRecords = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='campaign_records'").first();
+        snapshot.campaign_records = hasRecords ? (await env.DB.prepare("SELECT * FROM campaign_records").all()).results : [];
       } else snapshot = Object.fromEntries(tables.map((table) => [table, []]));
       const imported = await remote.request<{ imported: boolean }>("import", { source: config.source, snapshot });
       if (!imported?.imported) throw new GameError("A transferência dos dados para o Supabase não foi confirmada.", 503);

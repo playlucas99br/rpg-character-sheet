@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 
 // Print a reviewed migration fragment. Never rewrite an applied migration.
-const modules = ["server.ts", "encounter-server.ts"];
+const modules = ["server.ts", "encounter-server.ts", "record-server.ts"];
 const queries = new Set();
 function visit(node) {
   if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "prepare") {
@@ -16,6 +16,6 @@ for (const filename of modules) {
 }
 const literal = (value) => `'${value.replaceAll("'", "''")}'`;
 for (const query of [...queries].sort()) {
-  const sql = query.replace(/\b(profiles|campaigns|memberships|sheets|rolls|encounters)\b/g, "nexo.$1");
+  const sql = query.replace(/\b(profiles|campaigns|memberships|sheets|rolls|encounters|campaign_records)\b/g, "nexo.$1");
   console.log(`insert into nexo.query_allowlist(query,sql_text,is_read) values (${literal(query)},${literal(sql)},${/^SELECT\b/i.test(query)}) on conflict(query) do update set sql_text=excluded.sql_text,is_read=excluded.is_read;`);
 }

@@ -213,3 +213,36 @@ test("encounter conditions preserve drafts and expire atomically by full rounds 
     assert.equal(current.version, finishedVersion);
   } finally { delete env.DB; sqlite.close(); }
 });
+
+test("session journal saves privately, reveals only to members and rejects stale changes", async () => {
+  const sqlite = new DatabaseSync(":memory:");
+  env.DB = new LocalD1(sqlite);
+  try {
+    for (const file of readdirSync(new URL("../drizzle/", import.meta.url)).filter(name => name.endsWith(".sql")).sort()) {
+      sqlite.exec(readFileSync(new URL("../drizzle/" + file, import.meta.url), "utf8"));
+    }
+    const created = await request("gm", { action: "create_campaign", campaign: { name: "Diário", description: "", system: "ordem", banner: "shrine" } });
+    const { id: campaignId, inviteCode } = created.data.campaigns[0];
+    await request("player", { action: "join", code: inviteCode });
+    const content = { kind: "session", title: "Sessão 1", date: "2026-11-30", summary: "A carta", events: "Porta aberta", objectives: "Encontrar a chave" };
+    const create = { action: "create_campaign_record", campaignId, content, visibility: "table" };
+    assert.equal((await request("player", create)).status, 403);
+    assert.equal((await request("gm", { ...create, content: { ...content, date: "2026-02-30" } })).status, 400);
+    const saved = await request("gm", create);
+    assert.equal(saved.status, 200);
+    const [record] = saved.data.records;
+    assert.equal(record.visibility, "gm");
+    assert.deepEqual((await request("player")).data.records, []);
+    const share = { action: "set_record_visibility", visibility: "table", campaignId, recordId: record.id, version: 1 };
+    assert.equal((await request("gm", share)).status, 200);
+    assert.equal((await request("player")).data.records[0].content.title, content.title);
+    assert.deepEqual((await request("outsider")).data.records, []);
+    const edit = { ...share, action: "update_campaign_record", content: { ...content, title: "Revisada" } };
+    assert.equal((await request("gm", edit)).status, 409);
+    assert.equal((await request("player", { ...edit, version: 2 })).status, 403);
+    assert.equal((await request("gm", { ...edit, version: 2 })).status, 200);
+    assert.equal((await request("player")).data.records[0].content.title, "Revisada");
+    assert.equal((await request("gm", { ...share, visibility: "gm", version: 3 })).status, 200);
+    assert.deepEqual((await request("player")).data.records, []);
+  } finally { sqlite.close(); delete env.DB; }
+});

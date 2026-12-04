@@ -163,6 +163,7 @@ export type Workspace = {
   campaigns: Campaign[];
   sheets: Sheet[];
   rolls: Roll[];
+  records?: import("./session-journal").CampaignRecord[];
   encounters?: Encounter[];
 };
 export type User = { id: string; name: string };
