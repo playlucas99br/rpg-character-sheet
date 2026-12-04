@@ -60,7 +60,7 @@ test("hosted encounter deployment smoke checks registry, roles, versions and fix
 });
 
 test("Supabase migrations boot a new database without a legacy import marker", async () => {
-  assert.deepEqual(await asRole("service_role", () => scalar("select public.nexo_schema_status() as value")), { ready: true, schemaVersion: 3 });
+  assert.deepEqual(await asRole("service_role", () => scalar("select public.nexo_schema_status() as value")), { ready: true, schemaVersion: 4 });
   assert.equal(await scalar("select count(*)::integer as value from nexo.imports"), 0);
   assert.equal(await scalar("select count(*)::integer as value from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='nexo' and c.relkind='r' and not c.relrowsecurity"), 0);
 });

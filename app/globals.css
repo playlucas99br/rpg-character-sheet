@@ -6248,3 +6248,8 @@ body { overflow-x: hidden; }
   .resume-shortcuts { grid-template-columns: minmax(0, 1fr); }
   .resume-sheet-identity { align-items: flex-start; }
 }
+
+.session-journal { margin-block: 1rem; padding: 1.25rem; overflow-wrap: anywhere; }
+.session-journal article { border-top: 1px solid currentColor; margin-top: 1rem; padding-top: 1rem; }
+.session-journal article p { white-space: pre-wrap; }
+.journal-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }

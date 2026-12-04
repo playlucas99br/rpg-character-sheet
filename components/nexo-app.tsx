@@ -82,6 +82,8 @@ import SignIn from "./sign-in";
 import SyncIndicator, { SyncNotice } from "./sync-status";
 import CampaignAssets from "./campaign-assets";
 import CampaignMasterPanel from "./campaign-master-panel";
+import SessionJournal from "./session-journal";
+import { isRecordAction, mutateDemoRecord } from "../lib/game/session-journal";
 import CampaignEncounters from "./campaign-encounters";
 import DashboardResume from "./dashboard-resume";
 import DuplicateSheetForm from "./duplicate-sheet-form";
@@ -246,6 +248,8 @@ function demoMutation(
     s.version += 1;
     s.updatedAt = now;
     result = { id: s.id };
+  } else if (isRecordAction(input.action)) {
+    result = mutateDemoRecord(state, input);
   } else if (isEncounterAction(input.action)) {
     result = mutateDemoEncounter(state, input);
   } else if (input.action === "resource") {
@@ -1201,6 +1205,7 @@ export default function NexoApp({
                     }
                     onTabletop={() => navigate("tabletop", currentCampaign.id)}
                   />
+                  <SessionJournal key={currentCampaign.id} campaign={currentCampaign} records={raw.records ?? []} busy={busy} onAction={mutation} />
                   {!demo && authProvider === "supabase" && <CampaignAssets key={currentCampaign.id} campaign={currentCampaign} sheets={sheets.filter((s) => s.campaignId === currentCampaign.id)} user={user} onRefresh={refresh} />}
                   </>
                 ) : (

@@ -85,3 +85,11 @@ export const encounters = sqliteTable(
   },
   (t) => [index("encounter_campaign_time_idx").on(t.campaignId, t.updatedAt)],
 );
+
+export const campaignRecords = sqliteTable("campaign_records", {
+  id: text("id").primaryKey(),
+  campaignId: text("campaign_id").notNull().references(() => campaigns.id, { onDelete: "cascade" }),
+  data: text("data").notNull(),
+  visibility: text("visibility", { enum: ["gm", "table"] }).notNull(),
+  version: integer("version").notNull().default(1),
+}, t => [index("record_campaign_idx").on(t.campaignId)]);

@@ -20,6 +20,8 @@ import { resourceSpendWarning } from "./quick-actions";
 import { adjustInventoryCounter, adjustInventoryCounterSchema } from "./inventory-counters";
 import { preserveSheetExtensions } from "./sheet-content";
 import { adjustTechniqueCounter, advanceTechniqueCooldowns, hasTechniqueTracking, resetCombatTechniques, techniqueControlSchema, useAbility as consumeAbility } from "./techniques";
+import { isRecordAction } from "./session-journal";
+import { recordsFor, mutateRecord } from "./record-server";
 import { ENCOUNTER_ACTIONS, isEncounterAction } from "./encounters";
 import { encountersFor, mutateEncounter } from "./encounter-server";
 import { database, preparePersistence } from "./persistence";
@@ -144,6 +146,7 @@ export async function workspaceFor(
     campaigns,
     sheets: sheetRows.map(hydrateSheet),
     rolls,
+    records: await recordsFor(user.id),
     encounters: await encountersFor(user),
     user: { id: user.id, name: profile?.name ?? user.name },
   };
@@ -207,6 +210,7 @@ const rollRequestSchema = z.discriminatedUnion("kind", [
 export async function mutate(user: User, input: Record<string, unknown>) {
   const db = database(),
     now = new Date().toISOString();
+  if (isRecordAction(input.action)) return mutateRecord(user.id, input);
   const action = z
     .enum([
       "create_campaign",
