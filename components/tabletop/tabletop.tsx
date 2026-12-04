@@ -18,6 +18,10 @@ import { removeSceneObject, sceneObject } from "../../lib/tabletop/objects";
 import { effectSize, toggleFlashlight } from "../../lib/tabletop/model";
 import { EffectsPanel, NotesPanel, WallInspector } from "./scene-objects";
 import Projector, { openProjector, type Presentation, type ProjectorHandle } from "./projector";
+import TVControls from "./tv-controls";
+import { resolveTVSlide, type TVSelection } from "../../lib/tabletop/tv-presentation";
+import type { CampaignRecord } from "../../lib/game/session-journal";
+import type { Encounter } from "../../lib/game/types";
 import { placedLibraryFile } from "../../lib/tabletop/files";
 
 const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode; hint: string }[] = [
@@ -35,8 +39,8 @@ const TOOLS: { id: Tool; label: string; key: string; icon: ReactNode; hint: stri
 ];
 const CONDITIONS = { none: "Sem condição", wounded: "Ferido", prone: "Caído", concentrating: "Concentrando", dead: "Derrotado" };
 const quantity = (count: number, singular: string, plural: string) => `${count} ${count === 1 ? singular : plural}`;
-type Panel = "scenes" | "tokens" | "layers" | "atmosphere" | "files" | "documents" | "effects" | "notes";
-type Props = { campaign: Campaign; sheets: Sheet[]; user: User; demo: boolean; onBack: () => void; onSheet: (id: string) => void; sheetBusy: boolean; onResource: (sheetId: string, key: ResourceKey, delta: number) => Promise<boolean> };
+type Panel = "tv" | "scenes" | "tokens" | "layers" | "atmosphere" | "files" | "documents" | "effects" | "notes";
+type Props = { onAdvanceTurn?: (encounterId: string, version: number) => Promise<boolean>; campaign: Campaign; encounters?: Encounter[]; records?: CampaignRecord[]; sheets: Sheet[]; user: User; demo: boolean; onBack: () => void; onSheet: (id: string) => void; sheetBusy: boolean; onResource: (sheetId: string, key: ResourceKey, delta: number) => Promise<boolean> };
 
 function SwitchRow({ label, checked, action, icon }: { label: string; checked: boolean; action: () => void; icon?: ReactNode }) {
   return <button className="vtt-switch-row" aria-pressed={checked} onClick={action}>{icon}<span>{label}</span><i className={checked ? "on" : ""} /></button>;
@@ -51,7 +55,7 @@ export default function Tabletop(props: Props) {
   // A different account/campaign must receive a new component instance.
   return <TabletopEditor key={tabletopKey(props.campaign.id, props.user.id, props.demo)} {...props} />;
 }
-function TabletopEditor({ campaign, sheets, user, demo, onBack, onSheet, sheetBusy, onResource }: Props) {
+function TabletopEditor({ campaign, encounters = [], records = [], sheets, user, demo, onBack, onSheet, sheetBusy, onResource, onAdvanceTurn }: Props) {
   const key = tabletopKey(campaign.id, user.id, demo);
   const [project, setProject] = useState<TabletopProject | null>(null), projectRef = useRef<TabletopProject | null>(null);
   const [status, setStatus] = useState<"loading" | "saving" | "saved" | "error">("loading");
@@ -65,6 +69,10 @@ function TabletopEditor({ campaign, sheets, user, demo, onBack, onSheet, sheetBu
   const [busy, setBusy] = useState(false), [help, setHelp] = useState(false), [expanded, setExpanded] = useState(false);
   const [deletingScene, setDeletingScene] = useState(false);
   const [presentation, setPresentation] = useState<Presentation | null>(null), [projector, setProjector] = useState<Window | null>(null);
+  const [tvSelection, setTVSelection] = useState<TVSelection | null>(null);
+  const presentedEncounter = tvSelection?.kind === "initiative" ? encounters.find(encounter => encounter.id === tvSelection.encounterId && encounter.campaignId === campaign.id && encounter.status === "active") : undefined;
+  const tvSlide = resolveTVSlide(campaign.id, tvSelection, encounters, sheets, records);
+  const returnToScene = useCallback(() => { setTVSelection(null); setPresentation(null); }, []);
   const projectorView = useRef<ProjectorHandle>(null);
   const previewOnProjector = useCallback((preview: Scene | null) => { projectorView.current?.setPreview(preview); }, []);
   const projectorRef = useRef<Window | null>(null);
@@ -83,10 +91,10 @@ function TabletopEditor({ campaign, sheets, user, demo, onBack, onSheet, sheetBu
   const gm = campaign.role === "gm";
   const ready = Boolean(project);
   useEffect(() => {
-    if (!presentation) return;
-    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); setPresentation(null); } };
+    if (!presentation && !tvSlide) return;
+    const escape = (event: KeyboardEvent) => { if (event.key === "Escape") { event.preventDefault(); event.stopImmediatePropagation(); returnToScene(); } };
     window.addEventListener("keydown", escape, true); return () => window.removeEventListener("keydown", escape, true);
-  }, [presentation]);
+  }, [presentation, tvSlide, returnToScene]);
   useEffect(() => () => { projectorRef.current?.close(); }, []);
   useEffect(() => {
     const changed = () => { if (document.fullscreenElement === container.current) setExpanded(true); else if (!document.fullscreenElement) setExpanded(false); };
@@ -330,10 +338,11 @@ function TabletopEditor({ campaign, sheets, user, demo, onBack, onSheet, sheetBu
     const marker = scene?.cutscenes.find(c => c.id === id);
     if (!marker?.asset || !assets[marker.asset]) { setNotice("Selecione uma imagem, GIF ou vídeo para esta cutscene."); selectObject(id); return; }
     if (!ensureProjector()) return;
+    setTVSelection(null);
     setPresentation({ kind: "cutscene", title: marker.title, src: assets[marker.asset], mime: marker.mime ?? "image/png", loop: marker.loop });
   }
   function ensureProjector() { if (projectorRef.current && !projectorRef.current.closed) return true; const next = openProjector(); if (!next) { setError("O navegador bloqueou a janela da TV. Permita pop-ups para o Nexo e tente novamente."); return false; } projectorRef.current = next; setProjector(next); return true; }
-  function presentDocument(file: LibraryFile) { if (!assets[file.asset]) { setNotice("O arquivo ainda está carregando. Tente novamente."); return; } if (!["application/pdf", "text/plain", "text/markdown"].includes(file.mime) && !file.mime.startsWith("image/")) { setNotice("Para apresentar este arquivo, exporte-o como PDF ou TXT primeiro."); return; } if (ensureProjector()) setPresentation({ kind: "document", title: file.name, src: assets[file.asset], mime: file.mime }); }
+  function presentDocument(file: LibraryFile) { if (!assets[file.asset]) { setNotice("O arquivo ainda está carregando. Tente novamente."); return; } if (!["application/pdf", "text/plain", "text/markdown"].includes(file.mime) && !file.mime.startsWith("image/")) { setNotice("Para apresentar este arquivo, exporte-o como PDF ou TXT primeiro."); return; } if (ensureProjector()) { setTVSelection(null); setPresentation({ kind: "document", title: file.name, src: assets[file.asset], mime: file.mime }); } }
   function deleteObject(id: string) {
     if (playerView) return;
     changeScene(s => removeSceneObject(s, id)); setSelected(null); setTokenMenu(null);
@@ -390,6 +399,7 @@ function TabletopEditor({ campaign, sheets, user, demo, onBack, onSheet, sheetBu
       {!playerView && <AtmosphereShortcuts scene={scene} onChange={changeScene} />}
       <div className="vtt-header-actions">
         {!playerView && <button className="vtt-button" title="Abre a visão local para arrastar até a TV" onClick={() => { if (ensureProjector()) projectorRef.current?.focus(); }}><MonitorPlay size={16} /><span>Tela da TV</span></button>}
+        {!playerView && <button className="vtt-button" onClick={() => { setPanel("tv"); setPanelOpen(true); }}><MonitorPlay size={16} /><span>Apresentar conteúdo</span></button>}
         <button aria-label={playerView ? "Voltar ao mestre" : "Prévia do jogador"} className={`vtt-button ${playerView ? "is-active" : ""}`} onClick={() => { setHudVisible(playerView); setPlayerView(v => !v); setSelected(null); }} aria-pressed={playerView}><Eye size={16} /><span>{playerView ? "Voltar ao mestre" : "Prévia do jogador"}</span></button>
         <button className="vtt-icon" aria-label={expanded ? "Sair da tela cheia total" : "Entrar em tela cheia total"} title="Tela cheia do monitor" onClick={() => void fullscreen()}><Maximize2 /></button>
         {!expanded && <button className="vtt-icon" aria-label="Modo imersivo com F11" title="Modo imersivo: use F11 no navegador; Esc não fecha a mesa" onClick={() => { setExpanded(true); setNotice("Modo imersivo ativado. Pressione F11 no navegador para ocupar o monitor; Esc não fecha este modo."); }}><Focus /></button>}
@@ -410,6 +420,12 @@ function TabletopEditor({ campaign, sheets, user, demo, onBack, onSheet, sheetBu
       {!playerView && panelOpen && <aside className="vtt-panel" aria-label="Controles da mesa">
         <div className="vtt-panel-tabs" role="group" aria-label="Painéis da mesa">{([{ id: "scenes", label: "Cenas", icon: <Map /> }, { id: "tokens", label: "Tokens", icon: <Users /> }, { id: "files", label: "Arquivos", icon: <FolderOpen /> }, { id: "documents", label: "Documentos", icon: <FileText /> }, { id: "layers", label: "Camadas", icon: <Layers /> }, { id: "atmosphere", label: "Ambiente", icon: <Sparkles /> }, { id: "effects", label: "Efeitos", icon: <Zap /> }, { id: "notes", label: "Notas", icon: <Info /> }] as const).map(p => <button key={p.id} aria-pressed={panel === p.id} className={panel === p.id ? "is-active" : ""} onClick={() => { setPanel(p.id); if (p.id === "files" || p.id === "documents") { setLibraryDocuments(p.id === "documents"); setLibraryOpen(true); } }}>{p.icon}<span>{p.label}</span></button>)}</div>
         <div className="vtt-panel-content">
+          {panel === "tv" && <TVControls
+            encounters={encounters.filter(entry => entry.campaignId === campaign.id)}
+            sheets={sheets.filter(sheet => sheet.campaignId === campaign.id)}
+            records={records.filter(record => record.campaignId === campaign.id)}
+            onPresent={selection => { if (ensureProjector()) { setPresentation(null); setTVSelection(selection); } }}
+          />}
           {panel === "notes" && <><NotesPanel scene={scene} selected={selected} onChange={changeScene} onSelect={selectObject} /><CutscenePanel scene={scene} selected={selected} onSelect={selectObject} onChange={changeScene} onUpload={uploadCutscene} busy={busy} /></>}
           {panel === "effects" && <EffectsPanel scene={scene} selected={selected} onChange={changeScene} onSelect={id => { setSelected(id); setPanel("effects"); setTool("select"); }} />}
           {panel === "scenes" && <>
@@ -488,7 +504,8 @@ function TabletopEditor({ campaign, sheets, user, demo, onBack, onSheet, sheetBu
       </aside>}
     </div>
     {!hudVisible && <div className="vtt-floating-hud"><button className="vtt-icon" aria-label="Mostrar HUD (U)" title="Mostrar HUD · U" onClick={() => setHudVisible(true)}><PanelLeftOpen /></button>{playerView && <button className="vtt-icon" aria-label="Voltar ao mestre" title="Voltar ao mestre" onClick={() => { setPlayerView(false); setHudVisible(true); }}><Eye /></button>}{expanded && <button className="vtt-icon" aria-label="Sair da tela cheia total" title="Sair da tela cheia" onClick={() => void fullscreen()}><X /></button>}</div>}
-    {projector && <Projector ref={projectorView} popup={projector} scene={scene} assets={assets} presentation={presentation} onClosed={() => { projectorRef.current = null; setProjector(null); setPresentation(null); }} />}
+    {projector && tvSlide && <div className="vtt-tv-status"><span>Exibindo na TV · {tvSlide.title}</span>{presentedEncounter && onAdvanceTurn && <button type="button" className="vtt-button" disabled={sheetBusy} onClick={() => void onAdvanceTurn(presentedEncounter.id, presentedEncounter.version)}>Avançar turno</button>}<button type="button" className="vtt-button" onClick={returnToScene}>Voltar à cena</button></div>}
+    {projector && <Projector ref={projectorView} popup={projector} scene={scene} assets={assets} presentation={presentation} tvSlide={tvSlide} onReturnToScene={returnToScene} onClosed={() => { projectorRef.current = null; setProjector(null); returnToScene(); }} />}
     <footer className="vtt-footer"><span><span className={`vtt-save ${status}`} role="status" title="Cenas e imagens ficam neste navegador"><Save size={14} />{status === "saved" ? "Salva" : status === "saving" ? "Salvando…" : "Falha ao salvar"}</span><i /> Editor local <i />{quantity(scene.tokens.length, "token", "tokens")} <i />{scene.width.toLocaleString("pt-BR")} × {scene.height.toLocaleString("pt-BR")} px</span><span><kbd>R</kbd> girar <kbd>T</kbd> variante <kbd>Ctrl Z</kbd> desfazer <button className="vtt-text" onClick={() => setHelp(true)}>Todos os atalhos</button></span></footer>
     {expanded && hudVisible && <span className={`vtt-floating-save ${status}`} role="status" title="Cenas e imagens ficam neste navegador"><Save size={14} />{status === "saved" ? "Salva" : status === "saving" ? "Salvando…" : "Falha ao salvar"}</span>}
     {libraryOpen && !playerView && hudVisible && <FloatingWindow title={libraryDocuments ? "Documentos" : "Explorador de arquivos"} onClose={() => setLibraryOpen(false)}><AssetLibrary key={libraryDocuments ? "documents" : "all"} documentsOnly={libraryDocuments} project={project} assets={assets} busy={busy} onChange={commit} onUpload={(folderId, kind) => { libraryDestination.current = { folderId, kind }; chooseUpload("library"); }} onPlace={file => placeFile(file)} onOpen={openFile} onPresent={presentDocument} /></FloatingWindow>}
